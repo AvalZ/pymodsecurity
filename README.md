@@ -93,6 +93,39 @@ $ conda install --use-local pymodsecurity
 
 Some examples are provided in the `examples/` directory. More are coming soon.
 
+#### Inspecting transactions and rules
+
+`Transaction` exposes the ModSecurity variables and collections, and `RulesSet` exposes the loaded rules and the engine settings. You can run a single rule against a payload:
+
+```python
+import ModSecurity
+
+modsec = ModSecurity.ModSecurity()
+rules = ModSecurity.RulesSet()
+rules.load("""
+SecRuleEngine On
+SecRule ARGS "@rx <script" "id:1,phase:2,deny,t:none,t:urlDecodeUni,t:lowercase"
+""")
+transaction = ModSecurity.Transaction(modsec, rules)
+transaction.processURI("/?q=%3CScript", "GET", "1.1")
+
+print([(v.getKey(), v.getValue()) for v in transaction.m_variableArgs.resolve()])
+print(transaction.m_collections.m_tx_collection.resolveFirst("score"))  # None: not set
+
+for phase in rules.m_rulesSetPhases:
+    for rule in phase:
+        if isinstance(rule, ModSecurity.RuleWithOperator):
+            value, path = rule.executeTransformations(transaction, "%3CSCRIPT")[-1]
+            print(rule.m_ruleId, value, path, rule.executeOperatorAt(transaction, "ARGS:q", value))
+```
+
+* `resolve*` methods return a list instead of filling a vector.
+* Variable values are `str`. Bytes that are not valid UTF-8 become surrogates: use `value.encode("utf-8", "surrogateescape")` to get the original bytes. Bodies and transformation results are `bytes`.
+* Keep the `RulesSet` alive while you use `RuleMessage.m_rule`.
+
+Some members are not available because the public ModSecurity headers only declare their types: `Transaction.m_xml`, `m_json` and `m_multipartPartTmpFiles`, everything that takes `KeyExclusions`, `Utils::Regex`, `Operator` or `Variable`, and the rule constructors.
+`ModSecurity.processContentOffset` is not available either, because it reads freed memory inside libmodsecurity 3.0.10 to 3.0.12.
+
 #### Real world examples
 
 [django middleware](https://github.com/pymodsecurity/django-pymodsecurity)

@@ -2,7 +2,7 @@ import pytest
 import os
 
 from ModSecurity import ModSecurity
-from ModSecurity import Rules
+from ModSecurity import RulesSet
 from ModSecurity import Transaction
 from ModSecurity import ModSecurityIntervention
 
@@ -15,7 +15,7 @@ def modsec():
 
 @pytest.fixture
 def rules(tmpdir):
-    rules = Rules()
+    rules = RulesSet()
     rules.loadFromUri('tests/config-logs.conf')
     rules.load('SecTmpDir %s' % str(tmpdir))
     rules.load('SecDataDir %s' % str(tmpdir))

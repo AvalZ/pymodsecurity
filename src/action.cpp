@@ -2,6 +2,8 @@
 #include <modsecurity/actions/action.h>
 #include <modsecurity/rule_message.h>
 
+#include "helpers.h"
+
 
 namespace py = pybind11;
 using modsecurity::actions::Action;
@@ -35,7 +37,7 @@ void init_action(py::module &m)
 {
     py::module actions_module = m.def_submodule("actions");
 
-    py::class_<Action, pyAction> action(actions_module, "Action");
+    py::class_<Action, pyAction, std::shared_ptr<Action>> action(actions_module, "Action");
     action.def(py::init<const std::string&>())
         .def(py::init<const std::string&, int>())
         .def("evaluate", (bool (Action::*) (RuleWithActions*, Transaction*)) &Action::evaluate)
@@ -50,10 +52,9 @@ void init_action(py::module &m)
         .def_readwrite("m_isNone", &Action::m_isNone)
         .def_readwrite("temporaryAction", &Action::temporaryAction)
         .def_readwrite("action_kind", &Action::action_kind)
-        // FIXME broken by migration to std::shared_ptr<std::string>
-        // .def_readwrite("m_name", &Action::m_name)
         .def_readwrite("m_parser_payload", &Action::m_parser_payload)
         ;
+    def_shared_string(action, "m_name", &Action::m_name);
     
     py::enum_<Action::Kind>(action, "Kind")
         .value("ConfigurationKind", Action::Kind::ConfigurationKind)

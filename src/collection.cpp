@@ -1,113 +1,24 @@
 #include <pybind11/pybind11.h>
+#include <modsecurity/modsecurity.h>
 #include <modsecurity/variable_value.h>
 #include <modsecurity/collection/collection.h>
+
+#include "helpers.h"
 
 namespace py = pybind11;
 
 using modsecurity::collection::Collection;
 using modsecurity::VariableValue;
 
-class pyCollection : public Collection {
-    public:
-    using Collection::Collection;
-
-    bool storeOrUpdateFirst(const std::string &key, const std::string &value) override {
-        PYBIND11_OVERLOAD_PURE(bool, Collection, storeOrUpdateFirst, key, value);
-    }
-
-    bool updateFirst(const std::string &key, const std::string &value) override {
-        PYBIND11_OVERLOAD_PURE(bool, Collection, updateFirst, key, value);
-    }
-
-    void del(const std::string& key) override {
-        PYBIND11_OVERLOAD_PURE(void, Collection, del, key);
-    }
-
-    std::unique_ptr<std::string> resolveFirst(const std::string& var) override {
-        // PYBIND11_OVERLOAD_PURE(std::string*, Collection, resolveFirst, var);
-        return nullptr;
-    }
-
-    // std::string* resolveFirst_wrapper(const std::string& var) {
-    //     PYBIND11_OVERLOAD_PURE(std::string*, Collection, resolveFirst, var);
-    // }
-
-    void resolveSingleMatch(const std::string& var, std::vector<const VariableValue *> *l) override {
-        PYBIND11_OVERLOAD_PURE(void, Collection, resolveSingleMatch, var, l);
-    }
-
-    /*void resolveMultiMatches(const std::string& var, std::vector<const VariableValue *> *l) override {
-        PYBIND11_OVERLOAD_PURE(void, Collection, resolveMultiMatches, var, l);
-    }
-
-    void resolveRegularExpression(const std::string& var, std::vector<const VariableValue *> *l) override {
-        PYBIND11_OVERLOAD_PURE(void, Collection, resolveRegularExpression, var, l);
-    }*/
-
-    bool storeOrUpdateFirst(const std::string &key, std::string compartment, const std::string &value) override {
-        PYBIND11_OVERLOAD(bool, Collection, storeOrUpdateFirst, key, compartment, value);
-    }
-
-    bool storeOrUpdateFirst(const std::string &key, std::string compartment, std::string compartment2, const std::string &value) override {
-        PYBIND11_OVERLOAD(bool, Collection, storeOrUpdateFirst, key, compartment, compartment2, value);
-    }
-
-    bool updateFirst(const std::string &key, std::string compartment, const std::string &value) override {
-        PYBIND11_OVERLOAD(bool, Collection, updateFirst, key, compartment, value);
-    }
-
-    bool updateFirst(const std::string &key, std::string compartment, std::string compartment2, const std::string &value) override {
-        PYBIND11_OVERLOAD(bool, Collection, updateFirst, key, compartment, compartment2, value);
-    }
-
-    void del(const std::string& key, std::string compartment) override {
-        PYBIND11_OVERLOAD(void, Collection, del, key, compartment);
-    }
-
-    void del(const std::string& key, std::string compartment, std::string compartment2) override {
-        PYBIND11_OVERLOAD(void, Collection, del, key, compartment, compartment2);
-    }
-
-    // std::string* resolveFirst_wrapper(const std::string& var, std::string compartment) {
-    //     PYBIND11_OVERLOAD_INT(std::string*, Collection, resolveFirst, var, compartment);
-    //     return Collection::resolveFirst(var, compartment).release();
-    // }
-
-    // std::string* resolveFirst_wrapper(const std::string& var, std::string compartment, std::string compartment2) {
-    //     PYBIND11_OVERLOAD_INT(std::string*, Collection, resolveFirst, var, compartment, compartment2);
-    //     return Collection::resolveFirst(var, compartment, compartment2).release();
-    // }
-
-    void resolveSingleMatch(const std::string& var, std::string compartment, std::vector<const VariableValue *> *l) override {
-        PYBIND11_OVERLOAD(void, Collection, resolveSingleMatch, var, compartment, l);
-    }
-
-    void resolveSingleMatch(const std::string& var, std::string compartment, std::string compartment2, std::vector<const VariableValue *> *l) override {
-        PYBIND11_OVERLOAD(void, Collection, resolveSingleMatch, var, compartment, compartment2, l);
-    }
-
-    /*void resolveMultiMatches(const std::string& var, std::string compartment, std::vector<const VariableValue *> *l) override {
-        PYBIND11_OVERLOAD(void, Collection, resolveMultiMatches, var, compartment, l);
-    }
-
-    void resolveMultiMatches(const std::string& var, std::string compartment, std::string compartment2, std::vector<const VariableValue *> *l) override {
-        PYBIND11_OVERLOAD(void, Collection, resolveMultiMatches, var, compartment, compartment2, l);
-    }
-
-    void resolveRegularExpression(const std::string& var, std::string compartment, std::vector<const VariableValue *> *l) override {
-        PYBIND11_OVERLOAD(void, Collection, resolveRegularExpression, var, compartment, l);
-    }
-
-    void resolveRegularExpression(const std::string& var, std::string compartment, std::string compartment2, std::vector<const VariableValue *> *l) override {
-        PYBIND11_OVERLOAD(void, Collection, resolveRegularExpression, var, compartment, compartment2, l);
-    }*/
-};
-
+// Collection is abstract. Python code can use the collections that libmodsecurity
+// creates, but it cannot subclass Collection: resolveMultiMatches and
+// resolveRegularExpression are pure virtual and take a KeyExclusions, a type that
+// the public headers only forward declare. They are not bound for the same reason.
 void init_collection(py::module& m)
 {
     py::module collection_module = m.def_submodule("collection");
 
-    py::class_<Collection, pyCollection>(collection_module, "Collection")
+    py::class_<Collection>(collection_module, "Collection")
         .def("storeOrUpdateFirst", (bool (Collection::*) (const std::string &, const std::string &)) &Collection::storeOrUpdateFirst)
         .def("storeOrUpdateFirst", (bool (Collection::*) (const std::string &, std::string, const std::string &)) &Collection::storeOrUpdateFirst)
         .def("storeOrUpdateFirst", (bool (Collection::*) (const std::string &, std::string, std::string, const std::string &)) &Collection::storeOrUpdateFirst)
@@ -117,17 +28,34 @@ void init_collection(py::module& m)
         .def("del", (void (Collection::*) (const std::string &)) &Collection::del)
         .def("del", (void (Collection::*) (const std::string &, std::string)) &Collection::del)
         .def("del", (void (Collection::*) (const std::string &, std::string, std::string)) &Collection::del)
-        // .def("resolveFirst", py::overload_cast<const std::string&>(&pyCollection::resolveFirst_wrapper))
-        // .def("resolveFirst", py::overload_cast<const std::string&, std::string>(&pyCollection::resolveFirst_wrapper))
-        // .def("resolveFirst", py::overload_cast<const std::string&, std::string, std::string>(&pyCollection::resolveFirst_wrapper))
-        .def("resolveSingleMatch", (void (Collection::*) (const std::string &, std::vector<const VariableValue *> *)) &Collection::resolveSingleMatch)
-        .def("resolveSingleMatch", (void (Collection::*) (const std::string &, std::string, std::vector<const VariableValue *> *)) &Collection::resolveSingleMatch)
-        .def("resolveSingleMatch", (void (Collection::*) (const std::string &, std::string, std::string, std::vector<const VariableValue *> *)) &Collection::resolveSingleMatch)
-        // .def("resolveMultiMatches", (void (Collection::*) (const std::string &, std::vector<const VariableValue *> *, py::overload_cast<const std::string &)) &Collection::resolveMultiMatches)
-        // .def("resolveMultiMatches", (void (Collection::*) (const std::string &, std::string, std::vector<const VariableValue *> *, KeyExclusions &ke)) &Collection::resolveMultiMatches)
-        // .def("resolveMultiMatches", (void (Collection::*) (const std::string &, std::string, std::string, std::vector<const VariableValue *> *, KeyExclusions &ke)) &Collection::resolveMultiMatches)
-        // .def("resolveRegularExpression", (void (Collection::*) (const std::string &, std::vector<const VariableValue *> *, KeyExclusions &ke)) &Collection::resolveRegularExpression)
-        // .def("resolveRegularExpression", (void (Collection::*) (const std::string &, std::string, std::vector<const VariableValue *> *, KeyExclusions &ke)) &Collection::resolveRegularExpression)
-        // .def("resolveRegularExpression", (void (Collection::*) (const std::string &, std::string, std::string, std::vector<const VariableValue *> *, KeyExclusions &ke)) &Collection::resolveRegularExpression)
+#if MODSECURITY_VERSION_NUM >= 30110100
+        .def("setExpiry", (void (Collection::*) (const std::string &, int32_t)) &Collection::setExpiry)
+        .def("setExpiry", (void (Collection::*) (const std::string &, std::string, int32_t)) &Collection::setExpiry)
+        .def("setExpiry", (void (Collection::*) (const std::string &, std::string, std::string, int32_t)) &Collection::setExpiry)
+#endif
+        .def("resolveFirst", [](Collection &c, const std::string &var) {
+            return optional_payload_str(c.resolveFirst(var));
+        })
+        .def("resolveFirst", [](Collection &c, const std::string &var, std::string compartment) {
+            return optional_payload_str(c.resolveFirst(var, compartment));
+        })
+        .def("resolveFirst", [](Collection &c, const std::string &var, std::string compartment, std::string compartment2) {
+            return optional_payload_str(c.resolveFirst(var, compartment, compartment2));
+        })
+        .def("resolveSingleMatch", [](Collection &c, const std::string &var) {
+            std::vector<const VariableValue *> l;
+            c.resolveSingleMatch(var, &l);
+            return take_variable_values(l);
+        })
+        .def("resolveSingleMatch", [](Collection &c, const std::string &var, std::string compartment) {
+            std::vector<const VariableValue *> l;
+            c.resolveSingleMatch(var, compartment, &l);
+            return take_variable_values(l);
+        })
+        .def("resolveSingleMatch", [](Collection &c, const std::string &var, std::string compartment, std::string compartment2) {
+            std::vector<const VariableValue *> l;
+            c.resolveSingleMatch(var, compartment, compartment2, &l);
+            return take_variable_values(l);
+        })
         .def_readwrite("m_name", &Collection::m_name);
 }
