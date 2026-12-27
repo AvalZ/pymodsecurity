@@ -3,6 +3,7 @@
 #include <modsecurity/rule_message.h>
 #include <modsecurity/modsecurity.h>
 #include <modsecurity/transaction.h>
+#include <modsecurity/collection/collection.h>
 
 namespace py = pybind11;
 using modsecurity::ModSecurity;
@@ -11,7 +12,9 @@ using modsecurity::RuleMessage;
 using modsecurity::LogProperty;
 
 static std::function<void(char *, const char *)> modSecLogCb;
-static std::function<void(char *, const RuleMessage *)> modSecLogCb2;
+// Taking the message by reference makes pybind11 pass a copy to Python, so that the
+// callback can keep it after libmodsecurity frees the original.
+static std::function<void(char *, const RuleMessage &)> modSecLogCb2;
 
 void init_modsecurity(py::module &m)
 {
@@ -28,12 +31,12 @@ void init_modsecurity(py::module &m)
                 modSecLogCb((char *)arg1, (const char *)arg2);
             });
         })
-        .def("setServerLogCb2", [](ModSecurity &ms, std::function<void(char *, const RuleMessage *)> cb) {
+        .def("setServerLogCb2", [](ModSecurity &ms, std::function<void(char *, const RuleMessage &)> cb) {
             modSecLogCb2 = cb;
             ms.setServerLogCb(+[](void *arg1, const void *arg2) {
                 /* Acquire GIL before calling Python code */
                 py::gil_scoped_acquire acquire;
-                modSecLogCb2((char *)arg1, (const RuleMessage *)arg2);
+                modSecLogCb2((char *)arg1, *(const RuleMessage *)arg2);
             });
         })
         .def("setServerLogCb", [](ModSecurity &ms, std::function<void(char *, const char *)> cb, int properties) {
@@ -44,23 +47,25 @@ void init_modsecurity(py::module &m)
                 modSecLogCb((char *)arg1, (const char *)arg2);
             }, properties);
         })
-        .def("setServerLogCb2", [](ModSecurity &ms, std::function<void(char *, const RuleMessage *)> cb, int properties) {
+        .def("setServerLogCb2", [](ModSecurity &ms, std::function<void(char *, const RuleMessage &)> cb, int properties) {
             modSecLogCb2 = cb;
             ms.setServerLogCb(+[](void *arg1, const void *arg2) {
                 /* Acquire GIL before calling Python code */
                 py::gil_scoped_acquire acquire;
-                modSecLogCb2((char *)arg1, (const RuleMessage *)arg2);
+                modSecLogCb2((char *)arg1, *(const RuleMessage *)arg2);
             }, properties);
         })
         .def("serverLog", [](ModSecurity &ms, char *data, RuleMessage rm) {
             ms.serverLog((void *) data, std::make_shared<RuleMessage>(rm));
         })
-        // .def("processContentOffset", &ModSecurity::processContentOffset)
-        .def_readwrite("m_global_collection", &ModSecurity::m_global_collection)
-        .def_readwrite("m_resource_collection", &ModSecurity::m_resource_collection)
-        .def_readwrite("m_ip_collection", &ModSecurity::m_ip_collection)
-        .def_readwrite("m_session_collection", &ModSecurity::m_session_collection)
-        .def_readwrite("m_user_collection", &ModSecurity::m_user_collection);
+        // Not bound: processContentOffset reads freed memory inside libmodsecurity
+        // (3.0.10 to 3.0.12) and returns malformed JSON.
+        // ModSecurity deletes its collections, so they cannot be replaced
+        .def_readonly("m_global_collection", &ModSecurity::m_global_collection)
+        .def_readonly("m_resource_collection", &ModSecurity::m_resource_collection)
+        .def_readonly("m_ip_collection", &ModSecurity::m_ip_collection)
+        .def_readonly("m_session_collection", &ModSecurity::m_session_collection)
+        .def_readonly("m_user_collection", &ModSecurity::m_user_collection);
 
     py::enum_<Phases>(m, "Phases")
         .value("ConnectionPhase", Phases::ConnectionPhase)
@@ -90,7 +95,7 @@ void init_modsecurity(py::module &m)
     m.add_object("_cleanup", py::capsule([]() {
         // We need to clean up modSecLogCb and modSecLogCb2, otherwise GIL will end up in a deadlock with pending references
         std::function<void(char *, const char *)> cb;
-        std::function<void(char *, const RuleMessage *)> cb2;
+        std::function<void(char *, const RuleMessage &)> cb2;
 
         modSecLogCb = cb;
         modSecLogCb2 = cb2;

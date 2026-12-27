@@ -4,6 +4,8 @@
 #include <modsecurity/variable_origin.h>
 #include <memory>
 
+#include "helpers.h"
+
 namespace py = pybind11;
 
 using modsecurity::VariableValue;
@@ -15,12 +17,21 @@ void init_variable_value(py::module &m)
         .def(py::init<const std::string *, const std::string *>())
         .def(py::init<const std::string *, const std::string *, const std::string *>())
         .def(py::init<const VariableValue *>())
-        .def("getKey", &VariableValue::getKey)
-        .def("getKeyWithCollection", &VariableValue::getKeyWithCollection)
+        .def("getKey", [](const VariableValue &v) { return payload_str(v.getKey()); })
+        .def("getKeyWithCollection", [](const VariableValue &v) { return payload_str(v.getKeyWithCollection()); })
         .def("getCollection", &VariableValue::getCollection)
-        .def("getValue", &VariableValue::getValue)
+        .def("getValue", [](const VariableValue &v) { return payload_str(v.getValue()); })
         .def("setValue", &VariableValue::setValue)
-        // .def("addOrigin", &Variable::addOrigin)
-        // .def("getOrigin", &VariableValue::getOrigin)
+        // Both copy the origins, because VariableValue owns them through std::unique_ptr
+        .def("addOrigin", [](VariableValue &v, const VariableOrigin &origin) {
+            v.addOrigin(std::unique_ptr<VariableOrigin>(new VariableOrigin(origin)));
+        })
+        .def("getOrigin", [](const VariableValue &v) {
+            std::vector<VariableOrigin> origins;
+            for (const auto &origin : v.getOrigin()) {
+                origins.push_back(*origin);
+            }
+            return origins;
+        })
         ;
 }

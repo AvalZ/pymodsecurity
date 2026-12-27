@@ -1,24 +1,34 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
-// #include <modsecurity/rules_properties.h>
+#include <modsecurity/rules_set_properties.h>
 #include <modsecurity/rule.h>
 #include <modsecurity/transaction.h>
 #include <modsecurity/debug_log.h>
+#include <modsecurity/actions/action.h>
 
-/*
+#include "helpers.h"
+
 namespace py = pybind11;
 
 using modsecurity::ConfigInt;
-using modsecurity::Rule;
-using modsecurity::RulesProperties;
-using modsecurity::Transaction;
-using modsecurity::debug_log::DebugLog;
-using modsecurity::ConfigInt;
+using modsecurity::RulesSetProperties;
+using modsecurity::actions::Action;
 using modsecurity::ConfigDouble;
 using modsecurity::ConfigString;
 using modsecurity::ConfigSet;
 using modsecurity::UnicodeMapHolder;
 using modsecurity::ConfigUnicodeMap;
+
+static const int UNICODE_MAP_SIZE = 65536;
+
+// UnicodeMapHolder does not check the index
+static int unicode_map_at(const UnicodeMapHolder &holder, int index)
+{
+    if (index < 0 || index >= UNICODE_MAP_SIZE) {
+        throw py::index_error("index out of range");
+    }
+    return holder.at(index);
+}
 
 void init_rules_properties(py::module &m)
 {
@@ -26,19 +36,19 @@ void init_rules_properties(py::module &m)
         .def(py::init<>())
         .def_readwrite("m_set", &ConfigInt::m_set)
         .def_readwrite("m_value", &ConfigInt::m_value)
-        .def("merge", &ConfigInt::merge);
+        .def("merge", &ConfigInt::merge, py::arg("from").none(false));
 
     py::class_<ConfigDouble>(m, "ConfigDouble")
         .def(py::init<>())
         .def_readwrite("m_set", &ConfigDouble::m_set)
         .def_readwrite("m_value", &ConfigDouble::m_value)
-        .def("merge", &ConfigDouble::merge);
+        .def("merge", &ConfigDouble::merge, py::arg("from").none(false));
 
     py::class_<ConfigString>(m, "ConfigString")
         .def(py::init<>())
         .def_readwrite("m_set", &ConfigString::m_set)
         .def_readwrite("m_value", &ConfigString::m_value)
-        .def("merge", &ConfigString::merge);
+        .def("merge", &ConfigString::merge, py::arg("from").none(false));
 
     py::class_<ConfigSet>(m, "ConfigSet")
         .def(py::init<>())
@@ -46,82 +56,105 @@ void init_rules_properties(py::module &m)
         .def_readwrite("m_clear", &ConfigSet::m_clear)
         .def_readwrite("m_value", &ConfigSet::m_value);
     
-    py::class_<UnicodeMapHolder>(m, "UnicodeMapHolder")
+    py::class_<UnicodeMapHolder, std::shared_ptr<UnicodeMapHolder>>(m, "UnicodeMapHolder")
         .def(py::init<>())
-        .def("at", &UnicodeMapHolder::at)
-        .def("change", &UnicodeMapHolder::change)
-        // .def_readwrite("m_data", &UnicodeMapHolder::m_data);
-        ;
+        .def("at", &unicode_map_at)
+        .def("change", [](UnicodeMapHolder &holder, int index, int value) {
+            unicode_map_at(holder, index);
+            holder.change(index, value);
+        })
+        .def("__len__", [](const UnicodeMapHolder &) { return UNICODE_MAP_SIZE; })
+        .def("__getitem__", &unicode_map_at);
 
     py::class_<ConfigUnicodeMap>(m, "ConfigUnicodeMap")
         .def(py::init<>())
         .def_readwrite("m_set", &ConfigUnicodeMap::m_set)
-        .def_readwrite("m_unicode_map_table", &ConfigUnicodeMap::m_unicodeMapTable)
+        .def_readwrite("m_unicodeCodePage", &ConfigUnicodeMap::m_unicodeCodePage)
         .def_readwrite("m_unicodeMapTable", &ConfigUnicodeMap::m_unicodeMapTable)
-        .def("loadConfig", &ConfigUnicodeMap::loadConfig)
-        .def("merge", &ConfigUnicodeMap::merge);
+        .def_static("loadConfig", [](const std::string &file, double codePage, RulesSetProperties &rules) {
+            std::string error;
+            ConfigUnicodeMap::loadConfig(file, codePage, &rules, &error);
+            if (!error.empty()) {
+                throw std::runtime_error(error);
+            }
+        }, py::arg("file"), py::arg("codePage"), py::arg("rules"))
+        .def("merge", &ConfigUnicodeMap::merge, py::arg("from").none(false));
 
-    py::class_<RulesProperties> rulesProperties(m, "RulesProperties");
+    py::class_<RulesSetProperties> rulesProperties(m, "RulesSetProperties");
 
+    // The constructor that takes a DebugLog is not bound: it deletes the DebugLog,
+    // which Python would delete too.
     rulesProperties.def(py::init<>())
-        .def(py::init<DebugLog *>())
-        .def_static("ruleEngineStateString", &RulesProperties::ruleEngineStateString)
-        .def_static("configBooleanString", &RulesProperties::configBooleanString)
-        .def_static("mergeProperties", &RulesProperties::mergeProperties)
-        .def_static("appendRules", &RulesProperties::appendRules)
-        .def("getRulesForPhase", &RulesProperties::getRulesForPhase)
-        .def_readwrite("m_auditLog", &RulesProperties::m_auditLog)
-        .def_readwrite("m_requestBodyLimitAction", &RulesProperties::m_requestBodyLimitAction)
-        .def_readwrite("m_responseBodyLimitAction", &RulesProperties::m_responseBodyLimitAction)
-        .def_readwrite("m_secRequestBodyAccess", &RulesProperties::m_secRequestBodyAccess)
-        .def_readwrite("m_secResponseBodyAccess", &RulesProperties::m_secResponseBodyAccess)
-        .def_readwrite("m_secXMLExternalEntity", &RulesProperties::m_secXMLExternalEntity)
-        .def_readwrite("m_tmpSaveUploadedFiles", &RulesProperties::m_tmpSaveUploadedFiles)
-        .def_readwrite("m_uploadKeepFiles", &RulesProperties::m_uploadKeepFiles)
-        .def_readwrite("m_requestBodyLimit", &RulesProperties::m_requestBodyLimit)
-        .def_readwrite("m_requestBodyNoFilesLimit", &RulesProperties::m_requestBodyNoFilesLimit)
-        .def_readwrite("m_responseBodyLimit", &RulesProperties::m_responseBodyLimit)
-        .def_readwrite("m_uploadFileLimit", &RulesProperties::m_uploadFileLimit)
-        .def_readwrite("m_uploadFileMode", &RulesProperties::m_uploadFileMode)
-        .def_readwrite("m_debugLog", &RulesProperties::m_debugLog)
-        .def_readwrite("m_remoteRulesActionOnFailed", &RulesProperties::m_remoteRulesActionOnFailed)
-        .def_readwrite("m_secRuleEngine", &RulesProperties::m_secRuleEngine)
-        // .def_readwrite("m_exceptions", &RulesProperties::m_exceptions)
-        .def_readwrite("m_components", &RulesProperties::m_components)
-        // .def_readwrite("m_parserError", &RulesProperties::m_parserError)
-        .def_readwrite("m_responseBodyTypeToBeInspected", &RulesProperties::m_responseBodyTypeToBeInspected)
-        .def_readwrite("m_httpblKey", &RulesProperties::m_httpblKey)
-        .def_readwrite("m_uploadDirectory", &RulesProperties::m_uploadDirectory)
-        .def_readwrite("m_uploadTmpDirectory", &RulesProperties::m_uploadTmpDirectory)
-        .def_readwrite("m_secArgumentSeparator", &RulesProperties::m_secArgumentSeparator)
-        .def_readwrite("m_secWebAppId", &RulesProperties::m_secWebAppId)
-        // .def_readwrite("m_defaultActions", &RulesProperties::m_defaultActions)
-        // .def_readwrite("m_rules", &RulesProperties::m_rules)
-        .def_readwrite("m_unicodeMapTable", &RulesProperties::m_unicodeMapTable);
+        .def_static("ruleEngineStateString", &RulesSetProperties::ruleEngineStateString)
+        .def_static("configBooleanString", &RulesSetProperties::configBooleanString)
+        .def_static("mergeProperties", [](RulesSetProperties &from, RulesSetProperties &to) {
+            std::ostringstream err;
+            int result = RulesSetProperties::mergeProperties(&from, &to, &err);
+            if (result < 0) {
+                throw std::runtime_error(err.str());
+            }
+            return result;
+        }, py::arg("from"), py::arg("to"))
+        // RulesSetProperties deletes both logs, so they can be changed but not replaced
+        .def_readonly("m_auditLog", &RulesSetProperties::m_auditLog)
+        .def_readwrite("m_requestBodyLimitAction", &RulesSetProperties::m_requestBodyLimitAction)
+        .def_readwrite("m_responseBodyLimitAction", &RulesSetProperties::m_responseBodyLimitAction)
+        .def_readwrite("m_secRequestBodyAccess", &RulesSetProperties::m_secRequestBodyAccess)
+        .def_readwrite("m_secResponseBodyAccess", &RulesSetProperties::m_secResponseBodyAccess)
+        .def_readwrite("m_secXMLExternalEntity", &RulesSetProperties::m_secXMLExternalEntity)
+        .def_readwrite("m_tmpSaveUploadedFiles", &RulesSetProperties::m_tmpSaveUploadedFiles)
+        .def_readwrite("m_uploadKeepFiles", &RulesSetProperties::m_uploadKeepFiles)
+        .def_readwrite("m_argumentsLimit", &RulesSetProperties::m_argumentsLimit)
+        .def_readwrite("m_requestBodyJsonDepthLimit", &RulesSetProperties::m_requestBodyJsonDepthLimit)
+        .def_readwrite("m_pcreMatchLimit", &RulesSetProperties::m_pcreMatchLimit)
+        .def_readwrite("m_requestBodyLimit", &RulesSetProperties::m_requestBodyLimit)
+        .def_readwrite("m_requestBodyNoFilesLimit", &RulesSetProperties::m_requestBodyNoFilesLimit)
+        .def_readwrite("m_responseBodyLimit", &RulesSetProperties::m_responseBodyLimit)
+        .def_readwrite("m_uploadFileLimit", &RulesSetProperties::m_uploadFileLimit)
+        .def_readwrite("m_uploadFileMode", &RulesSetProperties::m_uploadFileMode)
+        .def_readonly("m_debugLog", &RulesSetProperties::m_debugLog)
+        .def_readwrite("m_remoteRulesActionOnFailed", &RulesSetProperties::m_remoteRulesActionOnFailed)
+        .def_readwrite("m_secRuleEngine", &RulesSetProperties::m_secRuleEngine)
+        .def_readonly("m_exceptions", &RulesSetProperties::m_exceptions)
+        .def_readwrite("m_components", &RulesSetProperties::m_components)
+        .def_property_readonly("m_parserError", [](const RulesSetProperties &p) {
+            return payload_str(p.m_parserError.str());
+        })
+        .def_readwrite("m_responseBodyTypeToBeInspected", &RulesSetProperties::m_responseBodyTypeToBeInspected)
+        .def_readwrite("m_httpblKey", &RulesSetProperties::m_httpblKey)
+        .def_readwrite("m_uploadDirectory", &RulesSetProperties::m_uploadDirectory)
+        .def_readwrite("m_uploadTmpDirectory", &RulesSetProperties::m_uploadTmpDirectory)
+        .def_readwrite("m_secArgumentSeparator", &RulesSetProperties::m_secArgumentSeparator)
+        .def_readwrite("m_secWebAppId", &RulesSetProperties::m_secWebAppId)
+        // One list of actions for each phase
+        .def_property_readonly("m_defaultActions", [](const RulesSetProperties &p) {
+            return std::vector<std::vector<std::shared_ptr<Action>>>(
+                std::begin(p.m_defaultActions), std::end(p.m_defaultActions));
+        })
+        .def_readwrite("m_unicodeMapTable", &RulesSetProperties::m_unicodeMapTable);
 
-    py::enum_<RulesProperties::ConfigBoolean>(rulesProperties, "ConfigBoolean")
-        .value("TrueConfigBoolean", RulesProperties::ConfigBoolean::TrueConfigBoolean)
-        .value("FalseConfigBoolean", RulesProperties::ConfigBoolean::FalseConfigBoolean)
-        .value("PropertyNotSetConfigBoolean", RulesProperties::ConfigBoolean::PropertyNotSetConfigBoolean)
+    py::enum_<RulesSetProperties::ConfigBoolean>(rulesProperties, "ConfigBoolean")
+        .value("TrueConfigBoolean", RulesSetProperties::ConfigBoolean::TrueConfigBoolean)
+        .value("FalseConfigBoolean", RulesSetProperties::ConfigBoolean::FalseConfigBoolean)
+        .value("PropertyNotSetConfigBoolean", RulesSetProperties::ConfigBoolean::PropertyNotSetConfigBoolean)
         .export_values();
 
-    py::enum_<RulesProperties::RuleEngine>(rulesProperties, "RuleEngine")
-        .value("DisabledRuleEngine", RulesProperties::RuleEngine::DisabledRuleEngine)
-        .value("EnabledRuleEngine", RulesProperties::RuleEngine::EnabledRuleEngine)
-        .value("DetectionOnlyRuleEngine", RulesProperties::RuleEngine::DetectionOnlyRuleEngine)
-        .value("PropertyNotSetRuleEngine", RulesProperties::RuleEngine::PropertyNotSetRuleEngine)
+    py::enum_<RulesSetProperties::RuleEngine>(rulesProperties, "RuleEngine")
+        .value("DisabledRuleEngine", RulesSetProperties::RuleEngine::DisabledRuleEngine)
+        .value("EnabledRuleEngine", RulesSetProperties::RuleEngine::EnabledRuleEngine)
+        .value("DetectionOnlyRuleEngine", RulesSetProperties::RuleEngine::DetectionOnlyRuleEngine)
+        .value("PropertyNotSetRuleEngine", RulesSetProperties::RuleEngine::PropertyNotSetRuleEngine)
         .export_values();
 
-    py::enum_<RulesProperties::BodyLimitAction>(rulesProperties, "BodyLimitAction")
-        .value("ProcessPartialBodyLimitAction", RulesProperties::BodyLimitAction::ProcessPartialBodyLimitAction)
-        .value("RejectBodyLimitAction", RulesProperties::BodyLimitAction::RejectBodyLimitAction)
-        .value("PropertyNotSetBodyLimitAction", RulesProperties::BodyLimitAction::PropertyNotSetBodyLimitAction)
+    py::enum_<RulesSetProperties::BodyLimitAction>(rulesProperties, "BodyLimitAction")
+        .value("ProcessPartialBodyLimitAction", RulesSetProperties::BodyLimitAction::ProcessPartialBodyLimitAction)
+        .value("RejectBodyLimitAction", RulesSetProperties::BodyLimitAction::RejectBodyLimitAction)
+        .value("PropertyNotSetBodyLimitAction", RulesSetProperties::BodyLimitAction::PropertyNotSetBodyLimitAction)
         .export_values();
 
-    py::enum_<RulesProperties::OnFailedRemoteRulesAction>(rulesProperties, "OnFailedRemoteRulesAction")
-        .value("AbortOnFailedRemoteRulesAction", RulesProperties::OnFailedRemoteRulesAction::AbortOnFailedRemoteRulesAction)
-        .value("WarnOnFailedRemoteRulesAction", RulesProperties::OnFailedRemoteRulesAction::WarnOnFailedRemoteRulesAction)
-        .value("PropertyNotSetRemoteRulesAction", RulesProperties::OnFailedRemoteRulesAction::PropertyNotSetRemoteRulesAction)
+    py::enum_<RulesSetProperties::OnFailedRemoteRulesAction>(rulesProperties, "OnFailedRemoteRulesAction")
+        .value("AbortOnFailedRemoteRulesAction", RulesSetProperties::OnFailedRemoteRulesAction::AbortOnFailedRemoteRulesAction)
+        .value("WarnOnFailedRemoteRulesAction", RulesSetProperties::OnFailedRemoteRulesAction::WarnOnFailedRemoteRulesAction)
+        .value("PropertyNotSetRemoteRulesAction", RulesSetProperties::OnFailedRemoteRulesAction::PropertyNotSetRemoteRulesAction)
         .export_values();
 }
-*/
