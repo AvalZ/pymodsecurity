@@ -10,7 +10,7 @@
 #include <modsecurity/rules_set.h>
 #include <modsecurity/transaction.h>
 
-#include "helpers.h"
+#include "compat.h"
 
 namespace py = pybind11;
 
@@ -23,6 +23,9 @@ using modsecurity::RuleWithOperator;
 using modsecurity::Transaction;
 using modsecurity::TransformationResults;
 
+static const std::string &transformed_value(const std::string &value) { return value; }
+static const std::string &transformed_value(const std::shared_ptr<std::string> &value) { return *value; }
+
 // No rule class has a constructor in Python: Rule is abstract, and the others need
 // operators, variables or transformations, which are not in the public headers.
 // Load rules with RulesSet and read them from RulesSet.m_rulesSetPhases.
@@ -32,8 +35,9 @@ void init_rule(py::module &m)
         .def("evaluate", [](Rule &rule, Transaction &transaction) {
             return rule.evaluate(&transaction);
         })
-        .def("evaluate", (bool (Rule::*) (Transaction *, std::shared_ptr<RuleMessage>)) &Rule::evaluate,
-            py::arg("transaction").none(false), py::arg("ruleMessage").none(false))
+        .def("evaluate", [](Rule &rule, Transaction &transaction, std::shared_ptr<RuleMessage> ruleMessage) {
+            return rule.evaluate(&transaction, message_arg(ruleMessage));
+        }, py::arg("transaction"), py::arg("ruleMessage").none(false))
         .def("getFileName", [](const Rule &rule) {
             return optional_payload_str(rule.getFileName());
         })
@@ -50,9 +54,13 @@ void init_rule(py::module &m)
         .def("isMarker", &Rule::isMarker);
 
     py::class_<RuleMarker, Rule, std::shared_ptr<RuleMarker>>(m, "RuleMarker")
+        // 3.0.14 to 3.0.18 do not give access to the name
+#if MODSECURITY_VERSION_NUM < 30140100 || MODSECURITY_VERSION_NUM >= 30190100
         .def("getName", [](RuleMarker &rule) {
             return optional_payload_str(rule.getName());
-        });
+        })
+#endif
+        ;
 
     py::class_<RuleWithActions, Rule, std::shared_ptr<RuleWithActions>>(m, "RuleWithActions")
         // Returns a (value, path) pair for each result. There is more than one
@@ -62,7 +70,7 @@ void init_rule(py::module &m)
             rule.executeTransformations(&transaction, value, results);
             py::list l;
             for (const auto &result : results) {
-                l.append(py::make_tuple(py::bytes(*result.first), payload_str(*result.second)));
+                l.append(py::make_tuple(py::bytes(transformed_value(result.first)), payload_str(*result.second)));
             }
             return l;
         }, py::arg("transaction"), py::arg("value"))
@@ -117,12 +125,16 @@ void init_rule(py::module &m)
         .def("executeOperatorAt", [](RuleWithOperator &rule, Transaction &transaction, const std::string &key,
                 const std::string &value, std::shared_ptr<RuleMessage> ruleMessage) {
             if (!ruleMessage) {
-                ruleMessage = std::make_shared<RuleMessage>(&rule, &transaction);
+                ruleMessage = make_message(rule, transaction);
             }
-            return rule.executeOperatorAt(&transaction, key, value, ruleMessage);
+            return rule.executeOperatorAt(&transaction, key, value, message_arg(ruleMessage));
         }, py::arg("transaction"), py::arg("key"), py::arg("value"), py::arg("ruleMessage") = py::none())
         .def_static("updateMatchedVars", &RuleWithOperator::updateMatchedVars,
             py::arg("transaction").none(false), py::arg("key"), py::arg("value"))
+#if MODSEC_CONFIG_VALUE_API
+        .def_static("cleanMatchedVars", &modsecurity::RulesSet::cleanMatchedVars,
+#else
         .def_static("cleanMatchedVars", &RuleWithOperator::cleanMatchedVars,
+#endif
             py::arg("transaction").none(false));
 }

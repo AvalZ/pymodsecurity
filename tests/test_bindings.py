@@ -77,10 +77,10 @@ def test_transaction_strings(transaction):
     assert transaction.m_clientIpAddress == '10.0.0.1'
     assert transaction.m_serverIpAddress == '10.0.0.2'
     assert transaction.m_uri_no_query_string_decoded == '/a b'
-    transaction.m_id = 'other'
-    assert transaction.m_id == 'other'
+    transaction.m_clientIpAddress = '10.0.0.3'
+    assert transaction.m_clientIpAddress == '10.0.0.3'
     with pytest.raises(TypeError):
-        transaction.m_id = None
+        transaction.m_clientIpAddress = None
 
 
 def test_invalid_utf8_is_preserved(transaction):
@@ -214,7 +214,9 @@ def test_rule_classes(rules, transaction):
 
     assert type(find_rule(rules, 1)) is ms.RuleUnconditional
     markers = [r for phase in rules.m_rulesSetPhases for r in phase if r.isMarker()]
-    assert markers and markers[0].getName() == 'END_OF_RULES'
+    assert markers
+    if hasattr(ms.RuleMarker, 'getName'):  # not available with libmodsecurity 3.0.14 to 3.0.18
+        assert markers[0].getName() == 'END_OF_RULES'
     with pytest.raises(TypeError):
         ms.Rule()
 
@@ -313,3 +315,30 @@ def test_audit_log_parts_are_static():
 def test_action_name():
     action = ms.actions.Action("msg:'hello'")
     assert (action.m_name, action.m_parser_payload) == ('msg', 'hello')
+
+
+def test_rule_message_outlives_transaction(modsec, messages, rules):
+    transaction = ms.Transaction(modsec, rules, 'my-id', None)
+    transaction.processConnection('10.0.0.1', 1234, '10.0.0.2', 80)
+    transaction.processURI('/?q=2', 'GET', '1.1')
+    transaction.processRequestHeaders()
+    transaction.processRequestBody()
+    saved = transaction.m_rulesMessages + messages
+    del transaction
+    gc.collect()
+    assert [m.m_id for m in saved] == ['my-id', 'my-id']
+    assert [m.m_clientIpAddress for m in saved] == ['10.0.0.1', '10.0.0.1']
+
+
+def test_action_overridden_in_python(rules, transaction):
+    class MyAction(ms.actions.Action):
+        def evaluate(self, rule, transaction, message=None):
+            message.m_message = 'changed'
+            return True
+
+    rule = find_rule(rules, 2)
+    message = ms.RuleMessage(rule, transaction)
+    assert ms.actions.Action.evaluate(ms.actions.Action('x', 2), rule, transaction, message) in (True, False)
+    assert MyAction('x').evaluate(rule, transaction, message)
+    assert message.m_message == 'changed'
+    assert ms.actions.Action('x', 1).action_kind == 1

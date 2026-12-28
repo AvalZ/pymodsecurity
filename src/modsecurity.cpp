@@ -5,6 +5,8 @@
 #include <modsecurity/transaction.h>
 #include <modsecurity/collection/collection.h>
 
+#include "compat.h"
+
 namespace py = pybind11;
 using modsecurity::ModSecurity;
 using modsecurity::Phases;
@@ -12,9 +14,9 @@ using modsecurity::RuleMessage;
 using modsecurity::LogProperty;
 
 static std::function<void(char *, const char *)> modSecLogCb;
-// Taking the message by reference makes pybind11 pass a copy to Python, so that the
-// callback can keep it after libmodsecurity frees the original.
-static std::function<void(char *, const RuleMessage &)> modSecLogCb2;
+// Receives a copy of the message, so that the callback can keep it after
+// libmodsecurity frees the original.
+static std::function<void(char *, py::object)> modSecLogCb2;
 
 void init_modsecurity(py::module &m)
 {
@@ -31,12 +33,12 @@ void init_modsecurity(py::module &m)
                 modSecLogCb((char *)arg1, (const char *)arg2);
             });
         })
-        .def("setServerLogCb2", [](ModSecurity &ms, std::function<void(char *, const RuleMessage &)> cb) {
+        .def("setServerLogCb2", [](ModSecurity &ms, std::function<void(char *, py::object)> cb) {
             modSecLogCb2 = cb;
             ms.setServerLogCb(+[](void *arg1, const void *arg2) {
                 /* Acquire GIL before calling Python code */
                 py::gil_scoped_acquire acquire;
-                modSecLogCb2((char *)arg1, *(const RuleMessage *)arg2);
+                modSecLogCb2((char *)arg1, copy_message(*(const RuleMessage *)arg2));
             });
         })
         .def("setServerLogCb", [](ModSecurity &ms, std::function<void(char *, const char *)> cb, int properties) {
@@ -47,17 +49,17 @@ void init_modsecurity(py::module &m)
                 modSecLogCb((char *)arg1, (const char *)arg2);
             }, properties);
         })
-        .def("setServerLogCb2", [](ModSecurity &ms, std::function<void(char *, const RuleMessage &)> cb, int properties) {
+        .def("setServerLogCb2", [](ModSecurity &ms, std::function<void(char *, py::object)> cb, int properties) {
             modSecLogCb2 = cb;
             ms.setServerLogCb(+[](void *arg1, const void *arg2) {
                 /* Acquire GIL before calling Python code */
                 py::gil_scoped_acquire acquire;
-                modSecLogCb2((char *)arg1, *(const RuleMessage *)arg2);
+                modSecLogCb2((char *)arg1, copy_message(*(const RuleMessage *)arg2));
             }, properties);
         })
-        .def("serverLog", [](ModSecurity &ms, char *data, RuleMessage rm) {
-            ms.serverLog((void *) data, std::make_shared<RuleMessage>(rm));
-        })
+        .def("serverLog", [](ModSecurity &ms, char *data, std::shared_ptr<RuleMessage> rm) {
+            ms.serverLog((void *) data, message_arg(rm));
+        }, py::arg("data"), py::arg("ruleMessage").none(false))
         // Not bound: processContentOffset reads freed memory inside libmodsecurity
         // (3.0.10 to 3.0.12) and returns malformed JSON.
         // ModSecurity deletes its collections, so they cannot be replaced
@@ -95,7 +97,7 @@ void init_modsecurity(py::module &m)
     m.add_object("_cleanup", py::capsule([]() {
         // We need to clean up modSecLogCb and modSecLogCb2, otherwise GIL will end up in a deadlock with pending references
         std::function<void(char *, const char *)> cb;
-        std::function<void(char *, const RuleMessage &)> cb2;
+        std::function<void(char *, py::object)> cb2;
 
         modSecLogCb = cb;
         modSecLogCb2 = cb2;

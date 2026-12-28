@@ -19,6 +19,11 @@ inline pybind11::str payload_str(const std::string &s)
     return pybind11::reinterpret_steal<pybind11::str>(decoded);
 }
 
+inline pybind11::object optional_payload_str(const std::string &s)
+{
+    return payload_str(s);
+}
+
 // Works for both std::unique_ptr<std::string> and std::shared_ptr<std::string>.
 template <typename Pointer>
 pybind11::object optional_payload_str(const Pointer &s)
@@ -33,7 +38,7 @@ pybind11::object optional_payload_str(const Pointer &s)
 // members as plain strings. The setter does not accept None because libmodsecurity
 // dereferences these pointers without checking them.
 template <typename Class, typename Owner>
-void def_shared_string(Class &cls, const char *name, std::shared_ptr<std::string> Owner::*member)
+void def_string(Class &cls, const char *name, std::shared_ptr<std::string> Owner::*member)
 {
     using Type = typename Class::type;
     cls.def_property(name,
@@ -41,6 +46,36 @@ void def_shared_string(Class &cls, const char *name, std::shared_ptr<std::string
         [member](Type &self, const std::string &value) {
             self.*member = std::make_shared<std::string>(value);
         });
+}
+
+// The same members are std::string in newer versions of libmodsecurity.
+template <typename Class, typename Owner>
+void def_string(Class &cls, const char *name, std::string Owner::*member)
+{
+    using Type = typename Class::type;
+    cls.def_property(name,
+        [member](const Type &self) { return payload_str(self.*member); },
+        [member](Type &self, const std::string &value) { self.*member = value; });
+}
+
+template <typename Class, typename Owner>
+void def_string(Class &cls, const char *name, const std::string Owner::*member)
+{
+    using Type = typename Class::type;
+    cls.def_property_readonly(name, [member](const Type &self) { return payload_str(self.*member); });
+}
+
+// Some members became const in newer versions of libmodsecurity: make them read-only there.
+template <typename Class, typename Owner, typename Member>
+void def_member(Class &cls, const char *name, Member Owner::*member)
+{
+    cls.def_readwrite(name, member);
+}
+
+template <typename Class, typename Owner, typename Member>
+void def_member(Class &cls, const char *name, const Member Owner::*member)
+{
+    cls.def_readonly(name, member);
 }
 
 // The resolve functions fill a vector with objects that the caller must delete.

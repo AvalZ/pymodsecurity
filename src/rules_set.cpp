@@ -19,7 +19,7 @@ void init_rules_set(py::module &m)
         .def("dump", &RulesSet::dump)
         .def("merge", (int (RulesSet::*) (RulesSet*)) &RulesSet::merge)
         .def("evaluate", &RulesSet::evaluate)
-        .def("getParserError", &RulesSet::getParserError)
+        .def("getParserError", [](RulesSet &rules) { return rules.getParserError(); })
         .def("debug", &RulesSet::debug)
         .def_readonly("m_rulesSetPhases", &RulesSet::m_rulesSetPhases);
 }

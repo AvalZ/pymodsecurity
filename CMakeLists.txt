@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.1)
 project(modsecurity)
 
-set(PYBIND11_CPP_STANDARD -std=c++11)
+# ModSecurity 3.0.14 and later need C++17
+set(PYBIND11_CPP_STANDARD -std=c++17)
+set(CMAKE_CXX_STANDARD 17)
 
 
 # cmake .. -DMODSEC_PATH="/path/to/modsec/install/directory"
