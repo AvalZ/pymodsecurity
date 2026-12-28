@@ -1,5 +1,6 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+#include <modsecurity/modsecurity.h>
 #include <modsecurity/transaction.h>
 #include <modsecurity/anchored_variable.h>
 
@@ -18,8 +19,10 @@ void init_anchored_variable(py::module &m)
         .def("unset", &AnchoredVariable::unset)
         .def("set", (void (AnchoredVariable::*) (const std::string &, size_t)) &AnchoredVariable::set)
         .def("set", (void (AnchoredVariable::*) (const std::string &, size_t, size_t)) &AnchoredVariable::set)
+#if MODSECURITY_VERSION_NUM < 30130100
         .def("append", (void (AnchoredVariable::*) (const std::string &, size_t, bool)) &AnchoredVariable::append)
         .def("append", (void (AnchoredVariable::*) (const std::string &, size_t, bool, int)) &AnchoredVariable::append)
+#endif
         .def("evaluate", [](AnchoredVariable &v) { return payload_str(*v.evaluate()); })
         // This is evaluate(std::vector<const VariableValue *> *) in C++. The name matches
         // AnchoredSetVariable.resolve, because evaluate() already returns the plain value.

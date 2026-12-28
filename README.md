@@ -25,7 +25,7 @@ Python binding for ModSecurity
 | v0.0.3 	| v3.0.2 	|
 | v0.0.4 	| v3.0.3 	|
 | v0.0.5 	| v3.0.3 	|
-| v0.1.0 	| v3.0.10 	|
+| v0.1.0 	| v3.0.10 to v3.0.19 	|
 
 Please refer to [ModSecurity Releases](https://github.com/SpiderLabs/ModSecurity/releases) and [ModSecurity Installation Guide](https://github.com/SpiderLabs/ModSecurity/wiki)
 
@@ -121,6 +121,7 @@ for phase in rules.m_rulesSetPhases:
 
 * `resolve*` methods return a list instead of filling a vector.
 * Variable values are `str`. Bytes that are not valid UTF-8 become surrogates: use `value.encode("utf-8", "surrogateescape")` to get the original bytes. Bodies and transformation results are `bytes`.
+* With ModSecurity 3.0.14 or later, `RuleMessage` reads the rule and transaction data (`m_id`, `m_ruleId`, ...) from the original objects, so these attributes are read-only. `Transaction.m_id`, `m_rules`, `m_rulesMessages`, `m_timeStamp` and `m_creationTimeStamp` are read-only too.
 * Keep the `RulesSet` alive while you use `RuleMessage.m_rule`.
 
 Some members are not available because the public ModSecurity headers only declare their types: `Transaction.m_xml`, `m_json` and `m_multipartPartTmpFiles`, everything that takes `KeyExclusions`, `Utils::Regex`, `Operator` or `Variable`, and the rule constructors.

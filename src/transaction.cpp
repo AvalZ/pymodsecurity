@@ -8,13 +8,14 @@
 #include <modsecurity/modsecurity.h>
 #include <modsecurity/transaction.h>
 
-#include "helpers.h"
+#include "compat.h"
 
 namespace py = pybind11;
 using modsecurity::Transaction;
 using modsecurity::ModSecurity;
 using modsecurity::Rules;
 using modsecurity::RulesSet;
+using modsecurity::RuleMessage;
 
 // The callback data must stay valid as long as the transaction, so point to the
 // buffer inside the Python object instead of a temporary copy.
@@ -88,7 +89,9 @@ void init_transaction(py::module &m)
         .def("getResponseBody", &Transaction::getResponseBody)
         .def("getResponseBodyLength", &Transaction::getResponseBodyLength)
         .def("getRequestBodyLength", &Transaction::getRequestBodyLength)
-        .def("serverLog", &Transaction::serverLog, py::arg("ruleMessage").none(false))
+        .def("serverLog", [](Transaction &tr, std::shared_ptr<RuleMessage> ruleMessage) {
+            tr.serverLog(message_arg(ruleMessage));
+        }, py::arg("ruleMessage").none(false))
 #ifndef NO_LOGS
         .def("debug", &Transaction::debug)
 #endif
@@ -106,9 +109,13 @@ void init_transaction(py::module &m)
         .def("removeMarker", &Transaction::removeMarker)
         .def("getRuleEngineState", &Transaction::getRuleEngineState)
         .def("toJSON", &Transaction::toJSON)
+#if MODSEC_CONFIG_VALUE_API
+        .def("toOldAuditLogFormat", &Transaction::toOldAuditLogFormat,
+            py::arg("parts"), py::arg("trailer"), py::arg("header") = "")
+#else
         .def("toOldAuditLogFormat", &Transaction::toOldAuditLogFormat)
+#endif
         .def("toOldAuditLogFormatIndex", &Transaction::toOldAuditLogFormatIndex)
-        .def_readwrite("m_creationTimeStamp", &Transaction::m_creationTimeStamp)
         .def_readwrite("m_httpVersion", &Transaction::m_httpVersion)
         .def_readwrite("m_uri", &Transaction::m_uri)
         .def_readwrite("m_ARGScombinedSizeDouble", &Transaction::m_ARGScombinedSizeDouble)
@@ -119,7 +126,6 @@ void init_transaction(py::module &m)
         .def_readwrite("m_ms", &Transaction::m_ms)
         .def_readwrite("m_requestBodyType", &Transaction::m_requestBodyType)
         .def_readwrite("m_requestBodyProcessor", &Transaction::m_requestBodyProcessor)
-        .def_readwrite("m_rules", &Transaction::m_rules)
         .def_readwrite("m_ruleRemoveById", &Transaction::m_ruleRemoveById)
         .def_readwrite("m_ruleRemoveByIdRange", &Transaction::m_ruleRemoveByIdRange)
         .def_readwrite("m_ruleRemoveByTag", &Transaction::m_ruleRemoveByTag)
@@ -134,7 +140,17 @@ void init_transaction(py::module &m)
         .def_property_readonly("m_responseBody", [](const Transaction &tr) {
             return py::bytes(tr.m_responseBody.str());
         })
+#if MODSEC_REFERENCE_API
+        .def_property_readonly("m_rulesMessages", [](const Transaction &tr) {
+            py::list messages;
+            for (const auto &message : tr.m_rulesMessages) {
+                messages.append(copy_message(message));
+            }
+            return messages;
+        })
+#else
         .def_readwrite("m_rulesMessages", &Transaction::m_rulesMessages)
+#endif
         .def_readwrite("m_skip_next", &Transaction::m_skip_next)
         // An int: the names of the AllowType values are not in the public headers
         .def_property("m_allowType", [](const Transaction &tr) {
@@ -152,7 +168,6 @@ void init_transaction(py::module &m)
         })
         .def_readwrite("m_actions", &Transaction::m_actions)
         .def_readwrite("m_it", &Transaction::m_it)
-        .def_readwrite("m_timeStamp", &Transaction::m_timeStamp)
         .def_readwrite("m_matched", &Transaction::m_matched)
         .def_readwrite("m_secRuleEngine", &Transaction::m_secRuleEngine)
         .def_readwrite("m_variableDuration", &Transaction::m_variableDuration)
@@ -248,8 +263,11 @@ void init_transaction(py::module &m)
         .def_readonly("m_variableArgsNames", &Transaction::m_variableArgsNames)
         .def_readonly("m_variableArgsGetNames", &Transaction::m_variableArgsGetNames)
         .def_readonly("m_variableArgsPostNames", &Transaction::m_variableArgsPostNames);
-    def_shared_string(transaction, "m_clientIpAddress", &Transaction::m_clientIpAddress);
-    def_shared_string(transaction, "m_serverIpAddress", &Transaction::m_serverIpAddress);
-    def_shared_string(transaction, "m_uri_no_query_string_decoded", &Transaction::m_uri_no_query_string_decoded);
-    def_shared_string(transaction, "m_id", &Transaction::m_id);
+    def_string(transaction, "m_clientIpAddress", &Transaction::m_clientIpAddress);
+    def_string(transaction, "m_serverIpAddress", &Transaction::m_serverIpAddress);
+    def_string(transaction, "m_uri_no_query_string_decoded", &Transaction::m_uri_no_query_string_decoded);
+    def_string(transaction, "m_id", &Transaction::m_id);
+    def_member(transaction, "m_creationTimeStamp", &Transaction::m_creationTimeStamp);
+    def_member(transaction, "m_rules", &Transaction::m_rules);
+    def_member(transaction, "m_timeStamp", &Transaction::m_timeStamp);
 }

@@ -6,14 +6,13 @@
 #include <modsecurity/debug_log.h>
 #include <modsecurity/actions/action.h>
 
-#include "helpers.h"
+#include "compat.h"
 
 namespace py = pybind11;
 
 using modsecurity::ConfigInt;
 using modsecurity::RulesSetProperties;
 using modsecurity::actions::Action;
-using modsecurity::ConfigDouble;
 using modsecurity::ConfigString;
 using modsecurity::ConfigSet;
 using modsecurity::UnicodeMapHolder;
@@ -30,19 +29,28 @@ static int unicode_map_at(const UnicodeMapHolder &holder, int index)
     return holder.at(index);
 }
 
+template <typename Config>
+static void def_config_value(py::module &m, const char *name)
+{
+    py::class_<Config>(m, name)
+        .def(py::init<>())
+        .def_readwrite("m_set", &Config::m_set)
+        .def_readwrite("m_value", &Config::m_value)
+        .def("merge", [](Config &self, Config &from) { self.merge(&from); }, py::arg("from"));
+}
+
 void init_rules_properties(py::module &m)
 {
-    py::class_<ConfigInt>(m, "ConfigInt")
-        .def(py::init<>())
-        .def_readwrite("m_set", &ConfigInt::m_set)
-        .def_readwrite("m_value", &ConfigInt::m_value)
-        .def("merge", &ConfigInt::merge, py::arg("from").none(false));
-
-    py::class_<ConfigDouble>(m, "ConfigDouble")
-        .def(py::init<>())
-        .def_readwrite("m_set", &ConfigDouble::m_set)
-        .def_readwrite("m_value", &ConfigDouble::m_value)
-        .def("merge", &ConfigDouble::merge, py::arg("from").none(false));
+    def_config_value<ConfigInt>(m, "ConfigInt");
+#if MODSEC_CONFIG_VALUE_API
+    def_config_value<modsecurity::ConfigUnsignedInt>(m, "ConfigUnsignedInt");
+    def_config_value<modsecurity::ConfigUnsignedLong>(m, "ConfigUnsignedLong");
+#else
+    def_config_value<modsecurity::ConfigDouble>(m, "ConfigDouble");
+#endif
+#if MODSECURITY_VERSION_NUM >= 30180100
+    def_config_value<modsecurity::ConfigOctalInt>(m, "ConfigOctalInt");
+#endif
 
     py::class_<ConfigString>(m, "ConfigString")
         .def(py::init<>())
